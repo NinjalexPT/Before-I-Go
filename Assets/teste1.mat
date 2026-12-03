@@ -93,7 +93,7 @@ Material:
     - _ZTest: 4
     - _ZWrite: 1
     - _ZWriteControl: 1
-    - _distancia: 48.40483
+    - _distancia: 6.9
     m_Colors:
     - _ClipRect: {r: 0, g: 0, b: 0, a: 0}
     - _background: {r: 0, g: 0, b: 0, a: 1}
