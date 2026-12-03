@@ -15,16 +15,26 @@ public class TimerJogo : MonoBehaviour
     public float escalaMax = 10f;
     public bool aCorrer = true;
 
+    [Header("Efeito Fullscreen (Depth)")]
+    public Material materialEfeito;                 // arrasta aqui o Material do Full Screen Shader Graph
+    [Tooltip("Nome de Referência (Reference) da propriedade Float no Shader Graph, ex: _DistanciaEfeito")]
+    public string nomePropriedadeDistancia = "_DistanciaEfeito";
+    public float distanciaInicial = 50f;           // começa longe (metros)
+    public float distanciaFinal = 0.1f;            // acaba perto do jogador (metros, Eye depth)
+
     [Header("Opções")]
     [Tooltip("Se ativo, acelera/abranda o jogo todo (Time.timeScale). Se desativo, só o timer muda.")]
     public bool afetarJogoTodo = false;
 
     private float tempoRestante;
     private bool terminou = false;
+    private int propriedadeDistanciaID;
 
     void Start()
     {
+        propriedadeDistanciaID = Shader.PropertyToID(nomePropriedadeDistancia);
         tempoRestante = tempoInicial;
+        AtualizarDistanciaEfeito();
     }
 
     void Update()
@@ -46,11 +56,30 @@ public class TimerJogo : MonoBehaviour
             {
                 tempoRestante = 0f;
                 terminou = true;
+                AtualizarDistanciaEfeito();
                 AoTerminar();
+            }
+            else
+            {
+                AtualizarDistanciaEfeito();
             }
         }
 
         AtualizarUI();
+    }
+
+    void AtualizarDistanciaEfeito()
+    {
+        if (materialEfeito == null || string.IsNullOrEmpty(nomePropriedadeDistancia))
+            return;
+
+        // Evita divisão por zero caso tempoInicial seja 0
+        float progresso = tempoInicial > 0f
+            ? 1f - Mathf.Clamp01(tempoRestante / tempoInicial)
+            : 1f;
+
+        float distanciaAtual = Mathf.Lerp(distanciaInicial, distanciaFinal, progresso);
+        materialEfeito.SetFloat(propriedadeDistanciaID, distanciaAtual);
     }
 
     // --- Chamados pelos botões da UI ---
@@ -103,6 +132,7 @@ public class TimerJogo : MonoBehaviour
         {
             tempoRestante = tempoInicial;
             terminou = false;
+            AtualizarDistanciaEfeito();
         }
     }
 
@@ -114,6 +144,13 @@ public class TimerJogo : MonoBehaviour
         float segundos = tempoRestante % 60f;
 
         textoTimer.text = $"{minutos:00}:{segundos:00.0}\nVelocidade: x{escalaTempo:0.0}" + (aCorrer ? "" : " (pausado)");
+    }
+
+    void OnValidate()
+    {
+        // Atualiza o ID se mudares o nome da propriedade no Inspector durante a edição
+        if (!string.IsNullOrEmpty(nomePropriedadeDistancia))
+            propriedadeDistanciaID = Shader.PropertyToID(nomePropriedadeDistancia);
     }
 
     void OnDisable()
