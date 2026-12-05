@@ -67,6 +67,7 @@ Material:
     - _CastShadows: 1
     - _ColorMask: 15
     - _Cull: 0
+    - _Distanciamaxima: 1000
     - _DstBlend: 10
     - _DstBlendAlpha: 10
     - _Fullscreen_AlphaBlendOperation: 0
@@ -93,7 +94,7 @@ Material:
     - _ZTest: 4
     - _ZWrite: 1
     - _ZWriteControl: 1
-    - _distancia: 48.355865
+    - _distancia: 29
     m_Colors:
     - _ClipRect: {r: 0, g: 0, b: 0, a: 0}
     - _background: {r: 0, g: 0, b: 0, a: 1}
