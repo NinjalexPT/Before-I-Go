@@ -8,7 +8,8 @@ public class ControladorMaoEInteracao : MonoBehaviour
     [Header("Referências")]
     public Transform palma;                 // filho da câmara que simula a "palma"
     public TimerJogo timerJogo;             // referência opcional ao teu script TimerJogo
-    public TMP_Text textoSlowdown;
+    public TMP_Text textoSlowdown;          // texto UI opcional para mostrar o slowdown restante
+    public TMP_Text textoInteracao;         // texto UI opcional para mostrar a interação disponível
 
     [Header("Raycast / Alcance")]
     public float distanciaAlcance = 6f;
@@ -37,11 +38,17 @@ public class ControladorMaoEInteracao : MonoBehaviour
         {
             if (mostrarDebug)
                 Debug.LogWarning("[Mao] Keyboard.current é null. Verifica se o Input System está ativo no projeto.");
+
+            AtualizarUISlowdown();
+            AtualizarUIInteracao();
             return;
         }
 
         if (teclado[teclaInteragir].wasPressedThisFrame)
         {
+            if (mostrarDebug)
+                Debug.Log($"[Mao] Tecla {teclaInteragir} carregada. TemObjetoNaMao = {TemObjetoNaMao}");
+
             if (!TemObjetoNaMao)
                 TentarPegarObjeto();
             else
@@ -49,25 +56,7 @@ public class ControladorMaoEInteracao : MonoBehaviour
         }
 
         AtualizarUISlowdown();
-    }
-
-    void AtualizarUISlowdown()
-    {
-        if (textoSlowdown == null) return;
-
-        if (slowdownAtivo && tempoSlowdownRestante > 0f)
-        {
-            if (!textoSlowdown.gameObject.activeSelf)
-                textoSlowdown.gameObject.SetActive(true);
-
-            textoSlowdown.text = $"Slowdown: {tempoSlowdownRestante:0.0}s";
-        }
-        else
-        {
-            textoSlowdown.text = "";
-            if (textoSlowdown.gameObject.activeSelf)
-                textoSlowdown.gameObject.SetActive(false);
-        }
+        AtualizarUIInteracao();
     }
 
     void TentarPegarObjeto()
@@ -135,7 +124,6 @@ public class ControladorMaoEInteracao : MonoBehaviour
         }
 
         InteracaoPosPegar interacao = itemOrigemNaMao.ObterInteracaoValida(alvoApontado, pontoMira);
-
         if (interacao == null)
         {
             if (mostrarDebug)
@@ -143,33 +131,30 @@ public class ControladorMaoEInteracao : MonoBehaviour
             return;
         }
 
-        // 1. Slowdown se configurado
         // 1. Slowdown e adição ao tempo de slowdown restante
         if (interacao.aplicarSlowdown || interacao.adicionarTempoSlowdown)
         {
-            float tempoAAdicionar = 0f;
+            float tempoAUsar = 0f;
 
             if (interacao.aplicarSlowdown)
-                tempoAAdicionar += interacao.duracaoSlowdown;
+                tempoAUsar += interacao.duracaoSlowdown;
 
             if (interacao.adicionarTempoSlowdown)
-                tempoAAdicionar += interacao.segundosExtraSlowdown;
+                tempoAUsar += interacao.segundosExtraSlowdown;
 
             if (slowdownAtivo)
             {
-                // Já existe slowdown a decorrer: soma ao tempo restante atual
-                tempoSlowdownRestante += tempoAAdicionar;
-                if (interacao.aplicarSlowdown)
+                tempoSlowdownRestante += tempoAUsar;
+                if (interacao.aplicarSlowdown && timerJogo != null)
                     timerJogo.escalaTempo = interacao.escalaSlowdown;
             }
             else
             {
-                tempoSlowdownRestante = tempoAAdicionar;
                 if (rotinaSlowdown != null)
                     StopCoroutine(rotinaSlowdown);
 
                 float escalaUsada = interacao.aplicarSlowdown ? interacao.escalaSlowdown : 0.3f;
-                rotinaSlowdown = StartCoroutine(ExecutarSlowdown(escalaUsada));
+                rotinaSlowdown = StartCoroutine(ExecutarSlowdown(escalaUsada, tempoAUsar));
             }
         }
 
@@ -250,7 +235,6 @@ public class ControladorMaoEInteracao : MonoBehaviour
             if (copiaNaMao != null)
                 Destroy(copiaNaMao);
 
-            // Se não devolveu à origem, destrói também o original oculto para não haver re-uso/clones infinitos
             if (interacao.tipoAlvo != TipoAlvoInteracao.ProprioObjetoOrigem && itemOrigemNaMao != null)
                 Destroy(itemOrigemNaMao.gameObject);
 
@@ -259,7 +243,6 @@ public class ControladorMaoEInteracao : MonoBehaviour
         }
         else if (interacao.tipoAlvo == TipoAlvoInteracao.ProprioObjetoOrigem)
         {
-            // Se manteve na mão após pousar na origem, destrói a cópia da mão para não duplicar
             if (copiaNaMao != null)
                 Destroy(copiaNaMao);
 
@@ -289,18 +272,102 @@ public class ControladorMaoEInteracao : MonoBehaviour
             slowdownAtivo = true;
         }
 
+        tempoSlowdownRestante = Mathf.Max(0f, duracaoReal);
         timerJogo.escalaTempo = escalaAlvo;
 
-        float decorrido = 0f;
-        while (decorrido < duracaoReal)
+        while (tempoSlowdownRestante > 0f)
         {
-            decorrido += Time.unscaledDeltaTime;
+            tempoSlowdownRestante -= Time.unscaledDeltaTime;
             yield return null;
         }
 
+        tempoSlowdownRestante = 0f;
         timerJogo.escalaTempo = escalaAnteriorAntesSlowdown;
         slowdownAtivo = false;
         rotinaSlowdown = null;
+    }
+
+    void AtualizarUISlowdown()
+    {
+        if (textoSlowdown == null) return;
+
+        if (slowdownAtivo && tempoSlowdownRestante > 0f)
+        {
+            if (!textoSlowdown.gameObject.activeSelf)
+                textoSlowdown.gameObject.SetActive(true);
+
+            textoSlowdown.text = $"Slowdown: {tempoSlowdownRestante:0.0}s";
+        }
+        else
+        {
+            textoSlowdown.text = "";
+            if (textoSlowdown.gameObject.activeSelf)
+                textoSlowdown.gameObject.SetActive(false);
+        }
+    }
+
+    void AtualizarUIInteracao()
+    {
+        if (textoInteracao == null) return;
+
+        string mensagem = ObterMensagemInteracaoDisponivel();
+
+        if (!string.IsNullOrEmpty(mensagem))
+        {
+            if (!textoInteracao.gameObject.activeSelf)
+                textoInteracao.gameObject.SetActive(true);
+
+            textoInteracao.text = mensagem;
+        }
+        else
+        {
+            textoInteracao.text = "";
+            if (textoInteracao.gameObject.activeSelf)
+                textoInteracao.gameObject.SetActive(false);
+        }
+    }
+
+    string ObterMensagemInteracaoDisponivel()
+    {
+        string teclaLabel = ObterTextoTecla();
+
+        if (!RaycastFrente(out RaycastHit hit))
+            return null;
+
+        if (!TemObjetoNaMao)
+        {
+            InteractibleItem item = hit.collider.GetComponentInParent<InteractibleItem>();
+            if (item == null || item.bloqueadoParaPegar)
+                return null;
+
+            return $"[{teclaLabel}] Grab {item.nomeItem}";
+        }
+        else
+        {
+            Transform alvoApontado = hit.collider.transform;
+            Vector3 pontoMira = hit.point;
+
+            InteracaoPosPegar interacao = itemOrigemNaMao.ObterInteracaoValida(alvoApontado, pontoMira);
+            if (interacao == null)
+                return null;
+
+            string acao = string.IsNullOrWhiteSpace(interacao.nomeInteracao)
+                ? "Interact"
+                : interacao.nomeInteracao;
+
+            return $"[{teclaLabel}] {acao}";
+        }
+    }
+
+    string ObterTextoTecla()
+    {
+        switch (teclaInteragir)
+        {
+            case Key.E: return "E";
+            case Key.F: return "F";
+            case Key.Q: return "Q";
+            default: return teclaInteragir.ToString().ToUpper();
+        }
     }
 
     bool RaycastFrente(out RaycastHit hit)
@@ -325,29 +392,5 @@ public class ControladorMaoEInteracao : MonoBehaviour
             rb.isKinematic = true;
             rb.detectCollisions = false;
         }
-    }
-
-    IEnumerator ExecutarSlowdown(float escalaAlvo)
-    {
-        if (timerJogo == null) yield break;
-
-        if (!slowdownAtivo)
-        {
-            escalaAnteriorAntesSlowdown = timerJogo.escalaTempo;
-            slowdownAtivo = true;
-        }
-
-        timerJogo.escalaTempo = escalaAlvo;
-
-        while (tempoSlowdownRestante > 0f)
-        {
-            tempoSlowdownRestante -= Time.unscaledDeltaTime;
-            yield return null;
-        }
-
-        tempoSlowdownRestante = 0f;
-        timerJogo.escalaTempo = escalaAnteriorAntesSlowdown;
-        slowdownAtivo = false;
-        rotinaSlowdown = null;
     }
 }
