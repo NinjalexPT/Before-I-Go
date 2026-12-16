@@ -1,26 +1,53 @@
 using UnityEngine;
+using UnityEngine.UI;
 using UnityEngine.InputSystem;
 using TMPro;
 
 public class TimerJogo : MonoBehaviour
 {
     [Header("UI")]
-    public TMP_Text textoTimer;      // arrasta aqui o texto do Canvas
+    public TMP_Text textoTimer;      // o texto "Time" (04:23)
+    public TMP_Text textoLabel;      // o texto pequeno "THIS IS THE END" (opcional)
+    public Image fundoTimer;         // a Image "Background" da pílula
+
+    [Header("Sprites do Fundo")]
+    public Sprite spriteNormal;      // pílula branca
+    public Sprite spriteUrgente;     // pílula vermelha
+
+    [Header("Limites (em segundos restantes)")]
+    [Tooltip("Tempo restante menor ou igual a este valor: fundo vermelho e texto branco.")]
+    public float limiteUrgente = 60f;
+    [Tooltip("Tempo restante menor ou igual a este valor: a label muda para o texto final.")]
+    public float limiteLabelFinal = 30f;
+    [Tooltip("Tempo restante menor ou igual a este valor: o número fica rosado/apagado.")]
+    public float limiteFinal = 10f;
+
+    [Header("Cores do Texto")]
+    public Color corTextoNormal = Color.red;
+    public Color corTextoUrgente = Color.white;
+    public Color corTextoFinal = new Color(1f, 0.7f, 0.7f);
+    public Color corLabelNormal = Color.black;
+    public Color corLabelUrgente = Color.white;
+
+    [Header("Textos da Label")]
+    public string textoLabelNormal = "THIS IS THE END";
+    public string textoLabelUrgente = "NO PRESSURE";
+    public string textoLabelFinal = "WELL... THIS IS IT";
 
     [Header("Tempo")]
-    public float tempoInicial = 60f; // segundos de onde a contagem começa
-    public float escalaTempo = 1f;   // 1 = normal, 2 = dobro, 0.5 = metade
-    public float passo = 0.5f;       // quanto muda a cada toque
+    public float tempoInicial = 180f; // segundos de onde a contagem começa
+    public float escalaTempo = 1f;    // 1 = normal, 2 = dobro, 0.5 = metade
+    public float passo = 0.5f;        // quanto muda a cada toque
     public float escalaMin = 0f;
     public float escalaMax = 10f;
     public bool aCorrer = true;
 
     [Header("Efeito Fullscreen (Depth)")]
-    public Material materialEfeito;                 // arrasta aqui o Material do Full Screen Shader Graph
+    public Material materialEfeito;
     [Tooltip("Nome de Referência (Reference) da propriedade Float no Shader Graph, ex: _DistanciaEfeito")]
     public string nomePropriedadeDistancia = "_DistanciaEfeito";
-    public float distanciaInicial = 50f;           // começa longe (metros)
-    public float distanciaFinal = 0.1f;            // acaba perto do jogador (metros, Eye depth)
+    public float distanciaInicial = 50f;
+    public float distanciaFinal = 0.1f;
 
     [Header("Opções")]
     [Tooltip("Se ativo, acelera/abranda o jogo todo (Time.timeScale). Se desativo, só o timer muda.")]
@@ -35,6 +62,7 @@ public class TimerJogo : MonoBehaviour
         propriedadeDistanciaID = Shader.PropertyToID(nomePropriedadeDistancia);
         tempoRestante = tempoInicial;
         AtualizarDistanciaEfeito();
+        AtualizarUI();
     }
 
     void Update()
@@ -48,7 +76,6 @@ public class TimerJogo : MonoBehaviour
 
         if (aCorrer && !terminou)
         {
-            // Com timeScale ativo o deltaTime já vem escalado; senão aplicamos a escala à mão
             float dt = afetarJogoTodo ? Time.deltaTime : Time.deltaTime * escalaTempo;
             tempoRestante -= dt;
 
@@ -73,7 +100,6 @@ public class TimerJogo : MonoBehaviour
         if (materialEfeito == null || string.IsNullOrEmpty(nomePropriedadeDistancia))
             return;
 
-        // Evita divisão por zero caso tempoInicial seja 0
         float progresso = tempoInicial > 0f
             ? 1f - Mathf.Clamp01(tempoRestante / tempoInicial)
             : 1f;
@@ -117,7 +143,7 @@ public class TimerJogo : MonoBehaviour
         if (teclado.rKey.wasPressedThisFrame)
             VelocidadeNormal();
 
-        // Esc = libertar/prender o cursor (para poderes clicar nos botões)
+        // Esc = libertar/prender o cursor
         if (teclado.escapeKey.wasPressedThisFrame)
         {
             bool preso = Cursor.lockState == CursorLockMode.Locked;
@@ -138,17 +164,44 @@ public class TimerJogo : MonoBehaviour
 
     void AtualizarUI()
     {
-        if (textoTimer == null) return;
+        // Só minutos:segundos (arredonda para cima para não mostrar 00:00 antes de acabar)
+        int totalSegundos = Mathf.CeilToInt(tempoRestante);
+        int minutos = totalSegundos / 60;
+        int segundos = totalSegundos % 60;
 
-        int minutos = (int)(tempoRestante / 60f);
-        float segundos = tempoRestante % 60f;
+        if (textoTimer != null)
+            textoTimer.text = $"{minutos:00}:{segundos:00}";
 
-        textoTimer.text = $"{minutos:00}:{segundos:00.0}\nVelocidade: x{escalaTempo:0.0}" + (aCorrer ? "" : " (pausado)");
+        AtualizarCores();
+    }
+
+    void AtualizarCores()
+    {
+        bool urgente = tempoRestante <= limiteUrgente;
+        bool labelFinal = tempoRestante <= limiteLabelFinal;
+        bool final = tempoRestante <= limiteFinal;
+
+        if (fundoTimer != null)
+            fundoTimer.sprite = urgente ? spriteUrgente : spriteNormal;
+
+        if (textoTimer != null)
+            textoTimer.color = final ? corTextoFinal : (urgente ? corTextoUrgente : corTextoNormal);
+
+        if (textoLabel != null)
+        {
+            textoLabel.color = urgente ? corLabelUrgente : corLabelNormal;
+
+            if (labelFinal)
+                textoLabel.text = textoLabelFinal;
+            else if (urgente)
+                textoLabel.text = textoLabelUrgente;
+            else
+                textoLabel.text = textoLabelNormal;
+        }
     }
 
     void OnValidate()
     {
-        // Atualiza o ID se mudares o nome da propriedade no Inspector durante a edição
         if (!string.IsNullOrEmpty(nomePropriedadeDistancia))
             propriedadeDistanciaID = Shader.PropertyToID(nomePropriedadeDistancia);
     }
