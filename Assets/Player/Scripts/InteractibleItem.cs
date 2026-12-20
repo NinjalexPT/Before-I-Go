@@ -62,6 +62,9 @@ public class InteractibleItem : MonoBehaviour
     [Header("Identificação")]
     public string nomeItem = "Objeto";
 
+    [Header("Inventário")]
+    public Sprite iconeInventario;
+
     [Header("Origem / Local de referência")]
     [Tooltip("Empty ou marcador que define o local de origem. Se vazio, usa a posição inicial deste objeto.")]
     public Transform pontoOrigem;

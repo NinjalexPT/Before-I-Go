@@ -7,6 +7,7 @@ public class ControladorMaoEInteracao : MonoBehaviour
 {
     [Header("Referências")]
     public Transform palma;                 // filho da câmara que simula a "palma"
+    public Inventario inventario;           // arrasta aqui o objeto Inventario
     public TimerJogo timerJogo;             // referência opcional ao teu script TimerJogo
     public TMP_Text textoSlowdown;          // texto UI opcional para mostrar o slowdown restante
     public TMP_Text textoInteracao;         // texto UI opcional para mostrar a interação disponível
@@ -27,6 +28,18 @@ public class ControladorMaoEInteracao : MonoBehaviour
     private float tempoSlowdownRestante = 0f;
 
     public bool TemObjetoNaMao => copiaNaMao != null && itemOrigemNaMao != null;
+
+    void OnEnable()
+    {
+        if (inventario != null)
+            inventario.AoSelecionar += MostrarNaMao;
+    }
+
+    void OnDisable()
+    {
+        if (inventario != null)
+            inventario.AoSelecionar -= MostrarNaMao;
+    }
 
     void Update()
     {
@@ -49,23 +62,57 @@ public class ControladorMaoEInteracao : MonoBehaviour
             if (mostrarDebug)
                 Debug.Log($"[Mao] Tecla {teclaInteragir} carregada. TemObjetoNaMao = {TemObjetoNaMao}");
 
-            if (!TemObjetoNaMao)
-                TentarPegarObjeto();
-            else
+            // Se há interação válida com o que está na mão, executa; senão tenta apanhar
+            if (TemObjetoNaMao && ExisteInteracaoValida())
                 TentarExecutarInteracao();
+            else
+                TentarPegarObjeto();
         }
 
         AtualizarUISlowdown();
         AtualizarUIInteracao();
     }
 
+    // Chamado sempre que o item selecionado no inventário muda (ou fica vazio)
+    void MostrarNaMao(InteractibleItem item)
+    {
+        if (copiaNaMao != null)
+            Destroy(copiaNaMao);
+
+        copiaNaMao = null;
+        itemOrigemNaMao = item;
+
+        if (item == null || palma == null) return;
+
+        GameObject origemCopia = item.prefabNaMao != null ? item.prefabNaMao : item.gameObject;
+        copiaNaMao = Instantiate(origemCopia, palma);
+        copiaNaMao.SetActive(true); // o original está desativado, por isso a cópia nasceria desativada
+        copiaNaMao.transform.localPosition = item.offsetPosicaoMao;
+        copiaNaMao.transform.localEulerAngles = item.offsetRotacaoMao;
+        copiaNaMao.transform.localScale = item.escalaNaMao;
+
+        DesativarFisicaEColisores(copiaNaMao);
+    }
+
+    bool ExisteInteracaoValida()
+    {
+        if (!TemObjetoNaMao) return false;
+        if (!RaycastFrente(out RaycastHit hit)) return false;
+
+        return itemOrigemNaMao.ObterInteracaoValida(hit.collider.transform, hit.point) != null;
+    }
+
     void TentarPegarObjeto()
     {
-        if (TemObjetoNaMao) return;
-
         if (palma == null)
         {
             Debug.LogError("[Mao] Falta arrastar o Transform 'palma' no Inspector!");
+            return;
+        }
+
+        if (inventario == null)
+        {
+            Debug.LogError("[Mao] Falta arrastar o 'Inventario' no Inspector!");
             return;
         }
 
@@ -91,19 +138,19 @@ public class ControladorMaoEInteracao : MonoBehaviour
             return;
         }
 
+        if (inventario.EstaCheio)
+        {
+            if (mostrarDebug)
+                Debug.Log("[Mao] Inventário cheio.");
+            return;
+        }
+
         item.GuardarOrigem();
-        itemOrigemNaMao = item;
 
-        GameObject origemCopia = item.prefabNaMao != null ? item.prefabNaMao : item.gameObject;
-        copiaNaMao = Instantiate(origemCopia, palma);
-        copiaNaMao.transform.localPosition = item.offsetPosicaoMao;
-        copiaNaMao.transform.localEulerAngles = item.offsetRotacaoMao;
-        copiaNaMao.transform.localScale = item.escalaNaMao;
-
-        DesativarFisicaEColisores(copiaNaMao);
-
-        // Esconde o original enquanto está na mão
+        // Esconde o original enquanto está no inventário
         item.gameObject.SetActive(false);
+
+        inventario.Adicionar(item);
 
         if (mostrarDebug)
             Debug.Log($"[Mao] Pegou em '{item.nomeItem}'.");
@@ -229,25 +276,36 @@ public class ControladorMaoEInteracao : MonoBehaviour
         // 4. Eventos extra
         interacao.aoExecutar?.Invoke();
 
-        // 5. Consumir ou manter na mão (sem deixar clones ou originais duplicados para trás)
+        // 5. Consumir ou manter na mão
+        InteractibleItem itemUsado = itemOrigemNaMao;
+        bool sairDaMao = false;
+
         if (interacao.consumirDaMao)
         {
             if (copiaNaMao != null)
                 Destroy(copiaNaMao);
 
-            if (interacao.tipoAlvo != TipoAlvoInteracao.ProprioObjetoOrigem && itemOrigemNaMao != null)
-                Destroy(itemOrigemNaMao.gameObject);
+            if (interacao.tipoAlvo != TipoAlvoInteracao.ProprioObjetoOrigem && itemUsado != null)
+                Destroy(itemUsado.gameObject);
 
-            copiaNaMao = null;
-            itemOrigemNaMao = null;
+            sairDaMao = true;
         }
         else if (interacao.tipoAlvo == TipoAlvoInteracao.ProprioObjetoOrigem)
         {
             if (copiaNaMao != null)
                 Destroy(copiaNaMao);
 
+            sairDaMao = true;
+        }
+
+        if (sairDaMao)
+        {
             copiaNaMao = null;
             itemOrigemNaMao = null;
+
+            // Por último: o inventário avisa e a mão passa para o item seguinte (se existir)
+            if (inventario != null)
+                inventario.Remover(itemUsado);
         }
     }
 
@@ -334,29 +392,27 @@ public class ControladorMaoEInteracao : MonoBehaviour
         if (!RaycastFrente(out RaycastHit hit))
             return null;
 
-        if (!TemObjetoNaMao)
+        if (TemObjetoNaMao)
         {
-            InteractibleItem item = hit.collider.GetComponentInParent<InteractibleItem>();
-            if (item == null || item.bloqueadoParaPegar)
-                return null;
+            InteracaoPosPegar interacao = itemOrigemNaMao.ObterInteracaoValida(hit.collider.transform, hit.point);
+            if (interacao != null)
+            {
+                string acao = string.IsNullOrWhiteSpace(interacao.nomeInteracao)
+                    ? "Interact"
+                    : interacao.nomeInteracao;
 
-            return $"[{teclaLabel}] Grab {item.nomeItem}";
+                return $"[{teclaLabel}] {acao}";
+            }
         }
-        else
-        {
-            Transform alvoApontado = hit.collider.transform;
-            Vector3 pontoMira = hit.point;
 
-            InteracaoPosPegar interacao = itemOrigemNaMao.ObterInteracaoValida(alvoApontado, pontoMira);
-            if (interacao == null)
-                return null;
+        InteractibleItem item = hit.collider.GetComponentInParent<InteractibleItem>();
+        if (item == null || item.bloqueadoParaPegar)
+            return null;
 
-            string acao = string.IsNullOrWhiteSpace(interacao.nomeInteracao)
-                ? "Interact"
-                : interacao.nomeInteracao;
+        if (inventario != null && inventario.EstaCheio)
+            return "Inventory full";
 
-            return $"[{teclaLabel}] {acao}";
-        }
+        return $"[{teclaLabel}] Grab {item.nomeItem}";
     }
 
     string ObterTextoTecla()
